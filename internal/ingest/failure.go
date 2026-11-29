@@ -13,16 +13,19 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/Njunge11/rejea/internal/documents"
+	"github.com/Njunge11/rejea/internal/embed"
+	"github.com/Njunge11/rejea/internal/parse"
+	"github.com/Njunge11/rejea/internal/pdf"
 )
 
 // FailureRule is the failure rule of all workers, as a River middleware.
 //
-// A job that returns an error runs again after a wait: River does that. A
-// worker that finds a fault that a new attempt cannot correct returns
-// river.JobCancel, and River stops the job at once. When a job of a
-// document fails with no new attempt, the rule gives the document the
-// status failed and the reason. River deletes its own record of the job
-// after some days, so the document must keep the reason.
+// A job that returns an error runs again after a wait: River does that. For
+// a fault that a new attempt cannot correct, the rule cancels the job, and
+// River stops it at once. When a job of a document fails with no new
+// attempt, the rule gives the document the status failed and the reason.
+// River deletes its own record of the job after some days, so the document
+// must keep the reason.
 //
 // The rule is a middleware and not a River ErrorHandler, because River does
 // not call the ErrorHandler for a job that a worker cancels.
@@ -57,9 +60,13 @@ func (rule *failureRule) Work(ctx context.Context, job *rivertype.JobRow, doInne
 		return nil
 	}
 	cancelErr, cancelled := errors.AsType[*rivertype.JobCancelError](err)
+	if !cancelled && final(err) {
+		err = river.JobCancel(err)
+		cancelErr, cancelled = errors.AsType[*rivertype.JobCancelError](err)
+	}
 	switch {
 	case cancelled:
-		// The worker found a fault that a new attempt cannot correct.
+		// A new attempt cannot correct the fault.
 		rule.save(ctx, job, cancelErr.Unwrap().Error())
 	case errors.Is(context.Cause(ctx), rivertype.ErrJobCancelledRemotely):
 		// A person cancelled the job, and River then cancels it for good.
@@ -71,6 +78,16 @@ func (rule *failureRule) Work(ctx context.Context, job *rivertype.JobRow, doInne
 		rule.save(ctx, job, err.Error())
 	}
 	return err
+}
+
+// final tells if a new attempt cannot correct the error of a job: the
+// fault is in the content of the file, the provider refuses a text of the
+// document, or the document does not exist. A new attempt reads the same
+// content and finds the same fault.
+func final(err error) bool {
+	return parse.IsContentError(err) || pdf.IsContentError(err) ||
+		errors.Is(err, embed.ErrInput) || errors.Is(err, embed.ErrTooLarge) ||
+		errors.Is(err, documents.ErrNotFound)
 }
 
 // stopped tells if a job returned an error because the service stops. It

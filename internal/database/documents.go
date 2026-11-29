@@ -25,6 +25,15 @@ type DB interface {
 	SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults
 }
 
+// collect runs a query and reads each row of its answer with scan.
+func collect[T any](ctx context.Context, db DB, scan pgx.RowToFunc[T], sql string, args ...any) ([]T, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scan)
+}
+
 // ErrNotFound tells that no document has the ID.
 var ErrNotFound = errors.New("the document does not exist")
 
@@ -78,6 +87,9 @@ func scanDocument(row pgx.Row) (Document, error) {
 	return doc, nil
 }
 
+// scanDocumentRow is scanDocument for a row of a query with many rows.
+func scanDocumentRow(row pgx.CollectableRow) (Document, error) { return scanDocument(row) }
+
 // GetDocument reads one document. The error is ErrNotFound when no
 // document has the ID.
 func GetDocument(ctx context.Context, db DB, id uuid.UUID) (Document, error) {
@@ -119,11 +131,7 @@ func ListDocuments(ctx context.Context, db DB, status string, after uuid.UUID, l
 	args = append(args, limit)
 	query += fmt.Sprintf(` order by id desc limit $%d`, len(args))
 
-	rows, err := db.Query(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list the documents: %w", err)
-	}
-	docs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Document, error) { return scanDocument(row) })
+	docs, err := collect(ctx, db, scanDocumentRow, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list the documents: %w", err)
 	}
@@ -233,7 +241,7 @@ func SetStatusAndError(ctx context.Context, db DB, id uuid.UUID, status, reason 
 // clock is the clock of the database, which also set the time of each row.
 // It gives the storage keys of the documents that it moved.
 func ChangeStatusOfOld(ctx context.Context, db DB, from string, age time.Duration, to, reason string) ([]string, error) {
-	rows, err := db.Query(ctx,
+	keys, err := collect(ctx, db, pgx.RowTo[string],
 		`update documents set status = $3, error = $4
 		 where status = $1 and created_at < now() - make_interval(secs => $2)
 		 returning storage_key`,
@@ -242,20 +250,12 @@ func ChangeStatusOfOld(ctx context.Context, db DB, from string, age time.Duratio
 	if err != nil {
 		return nil, fmt.Errorf("move the old documents from %s to %s: %w", from, to, err)
 	}
-	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("move the old documents from %s to %s: %w", from, to, err)
-	}
 	return keys, nil
 }
 
 // DocumentsByHash reads the documents that have one of the file hashes.
 func DocumentsByHash(ctx context.Context, db DB, hashes []string) ([]Document, error) {
-	rows, err := db.Query(ctx, `select `+documentColumns+` from documents where file_hash = any($1)`, hashes)
-	if err != nil {
-		return nil, fmt.Errorf("read the documents of the file hashes: %w", err)
-	}
-	docs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Document, error) { return scanDocument(row) })
+	docs, err := collect(ctx, db, scanDocumentRow, `select `+documentColumns+` from documents where file_hash = any($1)`, hashes)
 	if err != nil {
 		return nil, fmt.Errorf("read the documents of the file hashes: %w", err)
 	}

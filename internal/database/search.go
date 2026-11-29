@@ -90,7 +90,12 @@ func SetVectorScan(ctx context.Context, tx pgx.Tx, candidates int) error {
 //   - vector: cosine distance of pgvector. ORDER BY has the distance
 //     operator and nothing more, because the index needs that form.
 func SearchChunks(ctx context.Context, db DB, search Search) ([]SearchResult, error) {
-	rows, err := db.Query(ctx,
+	results, err := collect(ctx, db, func(row pgx.CollectableRow) (SearchResult, error) {
+		var r SearchResult
+		err := row.Scan(&r.ChunkID, &r.DocumentID, &r.Filename, &r.Title, &r.HeadingPath,
+			&r.PageStart, &r.PageEnd, &r.BlockIDs, &r.Text, &r.Score, &r.KeywordRank, &r.VectorRank)
+		return r, err
+	},
 		`with keyword as materialized (
 		   select c.id, c.text <@> to_bm25query($1, $2) as score
 		   from chunks c
@@ -137,15 +142,6 @@ func SearchChunks(ctx context.Context, db DB, search Search) ([]SearchResult, er
 		search.Text, chunksTextIndex, pgvector.NewVector(search.Vector), search.Statuses,
 		search.DocumentIDs, search.Metadata, search.Candidates, search.RankConstant, search.Limit,
 	)
-	if err != nil {
-		return nil, fmt.Errorf("search the chunks: %w", err)
-	}
-	results, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SearchResult, error) {
-		var r SearchResult
-		err := row.Scan(&r.ChunkID, &r.DocumentID, &r.Filename, &r.Title, &r.HeadingPath,
-			&r.PageStart, &r.PageEnd, &r.BlockIDs, &r.Text, &r.Score, &r.KeywordRank, &r.VectorRank)
-		return r, err
-	})
 	if err != nil {
 		return nil, fmt.Errorf("search the chunks: %w", err)
 	}

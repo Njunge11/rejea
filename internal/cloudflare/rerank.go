@@ -3,7 +3,6 @@ package cloudflare
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/Njunge11/rejea/internal/provider"
@@ -79,16 +78,11 @@ func (r *Reranker) Rerank(ctx context.Context, request rerank.Request) (rerank.A
 	if err := r.client.send(ctx, request.Model, body, &result); err != nil {
 		return rerank.Answer{}, rerankReasons.Of(err, "make the request for the reranker model")
 	}
-	scores := make([]float64, len(request.Texts))
-	scored := make([]bool, len(request.Texts))
-	for _, item := range result.Response {
-		if item.ID == nil || item.Score == nil || *item.ID < 0 || *item.ID >= len(scores) || scored[*item.ID] {
-			return rerank.Answer{}, fmt.Errorf("%w: a score has no text of the request", rerank.ErrAnswer)
-		}
-		scores[*item.ID], scored[*item.ID] = *item.Score, true
-	}
-	if len(result.Response) != len(scores) {
-		return rerank.Answer{}, fmt.Errorf("%w: %d scores for %d texts", rerank.ErrAnswer, len(result.Response), len(scores))
+	scores, err := rerank.InOrder(len(request.Texts), len(result.Response), func(i int) (*int, *float64) {
+		return result.Response[i].ID, result.Response[i].Score
+	})
+	if err != nil {
+		return rerank.Answer{}, err
 	}
 	tokens := 0
 	if result.Meta.CostMetricName1 == "input_tokens" {

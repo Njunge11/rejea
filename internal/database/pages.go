@@ -19,6 +19,14 @@ type Page struct {
 	Width, Height int
 }
 
+// scanPage reads one row that has the columns page_number, image_key,
+// width and height.
+func scanPage(row pgx.CollectableRow) (Page, error) {
+	var page Page
+	err := row.Scan(&page.Number, &page.ImageKey, &page.Width, &page.Height)
+	return page, err
+}
+
 // SavePage writes the row of one page of a document. A row that the page
 // has already gets the new values.
 func SavePage(ctx context.Context, db DB, documentID uuid.UUID, page Page) error {
@@ -38,11 +46,7 @@ func SavePage(ctx context.Context, db DB, documentID uuid.UUID, page Page) error
 // ListPageNumbers gives the numbers of the pages of a document that have a
 // row.
 func ListPageNumbers(ctx context.Context, db DB, documentID uuid.UUID) ([]int, error) {
-	rows, err := db.Query(ctx, `select page_number from pages where document_id = $1`, documentID)
-	if err != nil {
-		return nil, fmt.Errorf("list the pages of the document %s: %w", documentID, err)
-	}
-	numbers, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	numbers, err := collect(ctx, db, pgx.RowTo[int], `select page_number from pages where document_id = $1`, documentID)
 	if err != nil {
 		return nil, fmt.Errorf("list the pages of the document %s: %w", documentID, err)
 	}
@@ -52,21 +56,13 @@ func ListPageNumbers(ctx context.Context, db DB, documentID uuid.UUID) ([]int, e
 // ListPages gives the pages of a document in the order of their numbers,
 // from the page after the given number. It gives limit pages at most.
 func ListPages(ctx context.Context, db DB, documentID uuid.UUID, after, limit int) ([]Page, error) {
-	rows, err := db.Query(ctx,
+	pages, err := collect(ctx, db, scanPage,
 		`select page_number, image_key, width, height from pages
 		 where document_id = $1 and page_number > $2
 		 order by page_number
 		 limit $3`,
 		documentID, after, limit,
 	)
-	if err != nil {
-		return nil, fmt.Errorf("list the pages of the document %s: %w", documentID, err)
-	}
-	pages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Page, error) {
-		var page Page
-		err := row.Scan(&page.Number, &page.ImageKey, &page.Width, &page.Height)
-		return page, err
-	})
 	if err != nil {
 		return nil, fmt.Errorf("list the pages of the document %s: %w", documentID, err)
 	}

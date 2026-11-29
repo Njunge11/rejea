@@ -17,25 +17,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Njunge11/rejea/internal/documents"
+	"github.com/Njunge11/rejea/internal/parse"
 	"github.com/Njunge11/rejea/internal/storage"
 )
 
 // encrypted is the bit in the flags of a zip entry that tells that the
 // entry is encrypted.
 const encrypted = 0x1
-
-// contentFault is a fault in the content of an archive: a limit that it
-// breaks, or data that the service cannot read. A new attempt cannot
-// correct it.
-type contentFault struct{ reason string }
-
-func (f *contentFault) Error() string { return f.reason }
-
-// isContentFault tells if an error is a contentFault.
-func isContentFault(err error) bool {
-	_, ok := errors.AsType[*contentFault](err)
-	return ok
-}
 
 // permanent tells if a new attempt at the unpack cannot correct an error
 // from the read of an archive: the content of the archive is the cause,
@@ -44,7 +32,7 @@ func permanent(err error) bool {
 	if storage.IsFault(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	if isContentFault(err) {
+	if parse.IsContentError(err) {
 		return true
 	}
 	if _, ok := errors.AsType[flate.CorruptInputError](err); ok {
@@ -81,11 +69,11 @@ type unpacker struct {
 }
 
 func (u *unpacker) tooManyFiles() error {
-	return &contentFault{fmt.Sprintf("the archive has more than %d PDF, Word and Markdown files", u.cfg.MaxArchiveFiles)}
+	return &parse.ContentError{Reason: fmt.Sprintf("the archive has more than %d PDF, Word and Markdown files", u.cfg.MaxArchiveFiles)}
 }
 
 func (u *unpacker) tooManyBytes() error {
-	return &contentFault{fmt.Sprintf("the archive has more than %d bytes when unpacked", u.cfg.MaxUnpackedBytes)}
+	return &parse.ContentError{Reason: fmt.Sprintf("the archive has more than %d bytes when unpacked", u.cfg.MaxUnpackedBytes)}
 }
 
 // unpack takes the files out of the archive of a document. With an error,
@@ -111,7 +99,7 @@ func (w *fileWorker) unpack(ctx context.Context, id uuid.UUID, key string) ([]do
 		return u.files, damaged("the service cannot read the archive", err)
 	}
 	if len(u.files) == 0 {
-		return nil, &contentFault{"the archive has no PDF, Word or Markdown file"}
+		return nil, &parse.ContentError{Reason: "the archive has no PDF, Word or Markdown file"}
 	}
 	return u.files, nil
 }
@@ -154,7 +142,7 @@ func (u *unpacker) zip(key string) error {
 	for _, entry := range wantedFiles {
 		name := cleanName(entry.Name)
 		if entry.Flags&encrypted != 0 {
-			return &contentFault{fmt.Sprintf("the file %q in the zip is encrypted", name)}
+			return &parse.ContentError{Reason: fmt.Sprintf("the file %q in the zip is encrypted", name)}
 		}
 		content, err := entry.Open()
 		if err != nil {
@@ -257,14 +245,14 @@ func (u *unpacker) metered(source io.Reader) io.Reader {
 	}
 }
 
-// damaged makes a contentFault, with an explanation, from an error that
+// damaged makes a parse.ContentError, with an explanation, from an error that
 // the content of the archive caused. An error with a different cause stays
 // as it is.
 func damaged(explanation string, err error) error {
-	if isContentFault(err) || !permanent(err) {
+	if parse.IsContentError(err) || !permanent(err) {
 		return err
 	}
-	return &contentFault{explanation + ": " + err.Error()}
+	return &parse.ContentError{Reason: explanation + ": " + err.Error()}
 }
 
 // cleanName makes the name of a file in an archive safe to keep as text.
@@ -311,7 +299,7 @@ func (m *meter) Read(p []byte) (int, error) {
 	n, err := m.source.Read(p)
 	*m.count += int64(n)
 	if *m.count > m.limit {
-		return n, &contentFault{m.fault}
+		return n, &parse.ContentError{Reason: m.fault}
 	}
 	return n, err
 }
@@ -343,7 +331,7 @@ func (g *listGuard) ReadAt(p []byte, offset int64) (int, error) {
 	if !g.complete {
 		g.left -= int64(len(p))
 		if g.left < 0 {
-			return 0, &contentFault{fmt.Sprintf("the list of the files in the zip has more than %d bytes", g.limit)}
+			return 0, &parse.ContentError{Reason: fmt.Sprintf("the list of the files in the zip has more than %d bytes", g.limit)}
 		}
 	}
 	return g.source.ReadAt(p, offset)

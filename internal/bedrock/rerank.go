@@ -110,16 +110,11 @@ func (r *Reranker) Rerank(ctx context.Context, req rerank.Request) (rerank.Answe
 	if decodeErr != nil {
 		return rerank.Answer{}, fmt.Errorf("%w: it is not the JSON of the API: %w", rerank.ErrAnswer, decodeErr)
 	}
-	scores := make([]float64, len(req.Texts))
-	scored := make([]bool, len(req.Texts))
-	for _, item := range decoded.Results {
-		if item.Index == nil || item.RelevanceScore == nil || *item.Index < 0 || *item.Index >= len(scores) || scored[*item.Index] {
-			return rerank.Answer{}, fmt.Errorf("%w: a score has no text of the request", rerank.ErrAnswer)
-		}
-		scores[*item.Index], scored[*item.Index] = *item.RelevanceScore, true
-	}
-	if len(decoded.Results) != len(scores) {
-		return rerank.Answer{}, fmt.Errorf("%w: %d scores for %d texts", rerank.ErrAnswer, len(decoded.Results), len(scores))
+	scores, err := rerank.InOrder(len(req.Texts), len(decoded.Results), func(i int) (*int, *float64) {
+		return decoded.Results[i].Index, decoded.Results[i].RelevanceScore
+	})
+	if err != nil {
+		return rerank.Answer{}, err
 	}
 	return rerank.Answer{Scores: scores}, nil
 }

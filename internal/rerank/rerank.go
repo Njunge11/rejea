@@ -74,6 +74,26 @@ var (
 	ErrAnswer = errors.New("the answer of the reranker model is not correct")
 )
 
+// InOrder gives the scores of an answer in the sequence of the texts. A
+// provider gives its results in the order from the best, each with the
+// position of its text in the request: at gives the position and the score
+// of result i. The answer must have one score for each text.
+func InOrder(texts, results int, at func(i int) (position *int, score *float64)) ([]float64, error) {
+	scores := make([]float64, texts)
+	scored := make([]bool, texts)
+	for i := range results {
+		position, score := at(i)
+		if position == nil || score == nil || *position < 0 || *position >= texts || scored[*position] {
+			return nil, fmt.Errorf("%w: a score has no text of the request", ErrAnswer)
+		}
+		scores[*position], scored[*position] = *score, true
+	}
+	if results != texts {
+		return nil, fmt.Errorf("%w: %d scores for %d texts", ErrAnswer, results, texts)
+	}
+	return scores, nil
+}
+
 // Config is the settings of the reranker model.
 type Config struct {
 	// Provider is the name of the provider in the registry.

@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -38,10 +37,6 @@ func (w *indexWorker) Work(ctx context.Context, job *river.Job[queue.IndexArgs])
 	start := time.Now()
 	id := job.Args.DocumentID
 	doc, err := w.docs.Get(ctx, id)
-	if errors.Is(err, documents.ErrNotFound) {
-		// A new attempt cannot find a document that does not exist.
-		return river.JobCancel(fmt.Errorf("the document %s does not exist", id))
-	}
 	if err != nil {
 		return err
 	}
@@ -68,8 +63,7 @@ func (w *indexWorker) Work(ctx context.Context, job *river.Job[queue.IndexArgs])
 		return err
 	}
 	if len(chunks) == 0 {
-		// A new attempt reads the same blocks and finds no text again.
-		return river.JobCancel(errors.New("the document has no text: the parser found no words in it"))
+		return &parse.ContentError{Reason: "the document has no text: the parser found no words in it"}
 	}
 
 	texts := make([]string, len(chunks))
@@ -77,10 +71,6 @@ func (w *indexWorker) Work(ctx context.Context, job *river.Job[queue.IndexArgs])
 		texts[i] = c.Text()
 	}
 	vectors, err := w.embedder.Documents(ctx, texts)
-	if errors.Is(err, embed.ErrInput) || errors.Is(err, embed.ErrTooLarge) {
-		// The provider refuses a text. A new attempt sends the same text.
-		return river.JobCancel(err)
-	}
 	if err != nil {
 		return err
 	}

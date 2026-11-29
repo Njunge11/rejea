@@ -3,7 +3,6 @@ package ingest
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -45,10 +44,6 @@ type parseWorker struct {
 func (w *parseWorker) Work(ctx context.Context, job *river.Job[queue.ParseArgs]) error {
 	id := job.Args.DocumentID
 	doc, err := w.docs.Get(ctx, id)
-	if errors.Is(err, documents.ErrNotFound) {
-		// A new attempt cannot find a document that does not exist.
-		return river.JobCancel(fmt.Errorf("the document %s does not exist", id))
-	}
 	if err != nil {
 		return err
 	}
@@ -58,12 +53,7 @@ func (w *parseWorker) Work(ctx context.Context, job *river.Job[queue.ParseArgs])
 	}
 	if !documents.IsPDF(doc.StorageKey) {
 		if doc.Parser == "" {
-			err = w.readFile(ctx, doc)
-			if parse.IsContentError(err) {
-				// A new attempt reads the same file and finds the same fault.
-				return river.JobCancel(err)
-			}
-			if err != nil {
+			if err := w.readFile(ctx, doc); err != nil {
 				return err
 			}
 		}
@@ -71,12 +61,7 @@ func (w *parseWorker) Work(ctx context.Context, job *river.Job[queue.ParseArgs])
 		return err
 	}
 	if doc.PageCount == 0 {
-		err = w.renderPages(ctx, doc)
-		if pdf.IsContentError(err) {
-			// A new attempt reads the same PDF and finds the same fault.
-			return river.JobCancel(err)
-		}
-		if err != nil {
+		if err := w.renderPages(ctx, doc); err != nil {
 			return err
 		}
 	}

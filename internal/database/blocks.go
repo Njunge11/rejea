@@ -32,20 +32,12 @@ type Block struct {
 // ListPagesToParse gives the pages of a document that the parser did not
 // read, in the order of their numbers.
 func ListPagesToParse(ctx context.Context, db DB, documentID uuid.UUID) ([]Page, error) {
-	rows, err := db.Query(ctx,
+	pages, err := collect(ctx, db, scanPage,
 		`select page_number, image_key, width, height from pages
 		 where document_id = $1 and parsed_at is null
 		 order by page_number`,
 		documentID,
 	)
-	if err != nil {
-		return nil, fmt.Errorf("list the pages to parse of the document %s: %w", documentID, err)
-	}
-	pages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Page, error) {
-		var page Page
-		err := row.Scan(&page.Number, &page.ImageKey, &page.Width, &page.Height)
-		return page, err
-	})
 	if err != nil {
 		return nil, fmt.Errorf("list the pages to parse of the document %s: %w", documentID, err)
 	}

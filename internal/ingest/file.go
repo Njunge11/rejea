@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"time"
@@ -43,10 +41,6 @@ func (w *fileWorker) Work(ctx context.Context, job *river.Job[queue.FileArgs]) e
 	start := time.Now()
 	id := job.Args.DocumentID
 	doc, err := w.docs.Get(ctx, id)
-	if errors.Is(err, documents.ErrNotFound) {
-		// A new attempt cannot find a document that does not exist.
-		return river.JobCancel(fmt.Errorf("the document %s does not exist", id))
-	}
 	if err != nil {
 		return err
 	}
@@ -84,16 +78,10 @@ func (w *fileWorker) Work(ctx context.Context, job *river.Job[queue.FileArgs]) e
 	start = time.Now()
 	files, added, err := w.unpackAndSave(ctx, id, doc.StorageKey)
 	if err != nil {
-		// With a fault in the content of the archive, a new attempt reads
-		// the same archive and finds the same fault.
-		final := isContentFault(err)
-		if final || job.Attempt >= job.MaxAttempts {
+		if final(err) || job.Attempt >= job.MaxAttempts {
 			// No new attempt writes over the files that this attempt sent
 			// to the file storage, and no document points to them.
 			w.discard(ctx, id, files)
-		}
-		if final {
-			return river.JobCancel(err)
 		}
 		return err
 	}

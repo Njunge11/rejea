@@ -30,20 +30,16 @@ type Chunk struct {
 // ListBlocks gives the blocks of a document in the order in which a person
 // reads them. Each block has its page: 0 for a document with no pages.
 func ListBlocks(ctx context.Context, db DB, documentID uuid.UUID) ([]Block, error) {
-	rows, err := db.Query(ctx,
+	blocks, err := collect(ctx, db, func(row pgx.CollectableRow) (Block, error) {
+		var block Block
+		err := row.Scan(&block.ID, &block.Page, &block.Seq, &block.Type, &block.Level, &block.Text)
+		return block, err
+	},
 		`select id, coalesce(page_number, 0), seq, type, coalesce(level, 0), text from blocks
 		 where document_id = $1
 		 order by page_number nulls first, seq`,
 		documentID,
 	)
-	if err != nil {
-		return nil, fmt.Errorf("list the blocks of the document %s: %w", documentID, err)
-	}
-	blocks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Block, error) {
-		var block Block
-		err := row.Scan(&block.ID, &block.Page, &block.Seq, &block.Type, &block.Level, &block.Text)
-		return block, err
-	})
 	if err != nil {
 		return nil, fmt.Errorf("list the blocks of the document %s: %w", documentID, err)
 	}
@@ -88,17 +84,13 @@ func EmbeddingDimensions(ctx context.Context, db DB) (int, error) {
 // given one. It locks their rows until the transaction ends, and it leaves
 // out a row that a different transaction has locked.
 func LockParsedIDs(ctx context.Context, db DB, statuses []string, after uuid.UUID, limit int) ([]uuid.UUID, error) {
-	rows, err := db.Query(ctx,
+	ids, err := collect(ctx, db, pgx.RowTo[uuid.UUID],
 		`select id from documents
 		 where id > $2 and parser is not null and status = any($1)
 		 order by id limit $3
 		 for update skip locked`,
 		statuses, after, limit,
 	)
-	if err != nil {
-		return nil, fmt.Errorf("list the parsed documents: %w", err)
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return nil, fmt.Errorf("list the parsed documents: %w", err)
 	}
