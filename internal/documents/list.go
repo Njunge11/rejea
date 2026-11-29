@@ -40,12 +40,9 @@ func (s *Service) List(ctx context.Context, request ListRequest) (Page, error) {
 	if request.Status != "" && !slices.Contains(statuses, request.Status) {
 		return Page{}, &InvalidArgument{Detail: "The status must be one of: " + strings.Join(statuses, ", ") + "."}
 	}
-	limit := request.Limit
-	if limit == 0 {
-		limit = s.cfg.ListLimit
-	}
-	if limit < 0 || limit > s.cfg.MaxListLimit {
-		return Page{}, &InvalidArgument{Detail: fmt.Sprintf("The limit must be a number from 1 to %d.", s.cfg.MaxListLimit)}
+	limit, err := limitOf(request.Limit, s.cfg.ListLimit, s.cfg.MaxListLimit)
+	if err != nil {
+		return Page{}, err
 	}
 	// One document more than the page tells if a next page exists.
 	docs, err := database.ListDocuments(ctx, s.pool, request.Status, request.After, limit+1)
@@ -56,4 +53,17 @@ func (s *Service) List(ctx context.Context, request ListRequest) (Page, error) {
 		return Page{Documents: docs[:limit], HasMore: true}, nil
 	}
 	return Page{Documents: docs}, nil
+}
+
+// limitOf gives the limit of a request for a list: the normal limit when
+// the request has none. The error is an InvalidArgument when the limit is
+// less than 1 or more than the largest.
+func limitOf(requested, normal, largest int) (int, error) {
+	if requested == 0 {
+		requested = normal
+	}
+	if requested < 0 || requested > largest {
+		return 0, &InvalidArgument{Detail: fmt.Sprintf("The limit must be a number from 1 to %d.", largest)}
+	}
+	return requested, nil
 }

@@ -103,12 +103,9 @@ func (s *Service) Search(ctx context.Context, request SearchRequest) ([]SearchRe
 	case length > s.cfg.MaxQueryLength:
 		return nil, &InvalidArgument{Detail: fmt.Sprintf("The query has %d characters, and the largest number is %d.", length, s.cfg.MaxQueryLength)}
 	}
-	limit := request.Limit
-	if limit == 0 {
-		limit = s.cfg.SearchLimit
-	}
-	if limit < 0 || limit > s.cfg.MaxSearchLimit {
-		return nil, &InvalidArgument{Detail: fmt.Sprintf("The limit must be a number from 1 to %d.", s.cfg.MaxSearchLimit)}
+	limit, err := limitOf(request.Limit, s.cfg.SearchLimit, s.cfg.MaxSearchLimit)
+	if err != nil {
+		return nil, err
 	}
 	if len(request.DocumentIDs) > s.cfg.MaxSearchDocuments {
 		return nil, &InvalidArgument{Detail: fmt.Sprintf("The filter has %d document IDs, and the largest number is %d.", len(request.DocumentIDs), s.cfg.MaxSearchDocuments)}

@@ -149,7 +149,7 @@ func searchReport(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, 
 			results = append(results, question.Judge(inSet, elapsed))
 			if (i+1)%10 == 0 || i+1 == len(measured) {
 				// The progress goes to stderr: stdout is the report.
-				if _, err := fmt.Fprintf(stderr, "search report: %d of %d questions, %s\n", i+1, len(measured), reportMode(withReranker)); err != nil {
+				if _, err := fmt.Fprintf(stderr, "search report: %d of %d questions, %s\n", i+1, len(measured), testset.Mode(withReranker)); err != nil {
 					return err
 				}
 			}
@@ -195,24 +195,16 @@ func testDocuments(ctx context.Context, docs *documents.Service, set testset.Set
 	return names, ids, nil
 }
 
-// reportMode gives the name of a mode of the search for a person.
-func reportMode(withReranker bool) string {
-	if withReranker {
-		return "with the reranker"
-	}
-	return "without the reranker"
-}
-
 // reportFault gives the error for a search that failed, with what to do.
 func reportFault(err error, question string, withReranker bool) error {
 	unavailable, isUnavailable := errors.AsType[*documents.Unavailable](err)
 	if !isUnavailable {
-		return fmt.Errorf("%w: the search of the question %s (%s) failed: %w", errReport, question, reportMode(withReranker), err)
+		return fmt.Errorf("%w: the search of the question %s (%s) failed: %w", errReport, question, testset.Mode(withReranker), err)
 	}
 	advice := "Run the command again."
 	if withReranker {
 		advice = "If the provider of the reranker permits only some requests each minute, give a pause between the questions: make search-report PAUSE=7s (a trial key of Cohere permits 10 requests each minute)."
 	}
 	return fmt.Errorf("%w: the search of the question %s (%s) failed: %s (%w). %s",
-		errReport, question, reportMode(withReranker), unavailable.Detail, unavailable.Cause, advice)
+		errReport, question, testset.Mode(withReranker), unavailable.Detail, unavailable.Cause, advice)
 }

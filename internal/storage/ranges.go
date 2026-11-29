@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -85,6 +86,10 @@ func (r *RangeReader) ReadAt(p []byte, offset int64) (int, error) {
 // piece gives one piece of the file, from memory or from S3.
 func (r *RangeReader) piece(index int64) ([]byte, error) {
 	if piece, ok := r.pieces[index]; ok {
+		// The piece that was used last leaves the memory last.
+		if at := slices.Index(r.order, index); at != len(r.order)-1 {
+			r.order = append(slices.Delete(r.order, at, at+1), index)
+		}
 		return piece, nil
 	}
 	start := index * r.store.rangeBytes

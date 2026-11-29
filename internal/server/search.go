@@ -111,35 +111,28 @@ func search(docs *documents.Service, maxRequestBytes int64) endpoint {
 		for i, f := range found {
 			results[i] = searchResult{
 				ChunkID:     f.ChunkID,
-				Document:    searchDocument{ID: f.DocumentID, Filename: f.Filename, Title: positiveText(f.Title)},
-				PageStart:   positive(f.PageStart),
-				PageEnd:     positive(f.PageEnd),
+				Document:    searchDocument{ID: f.DocumentID, Filename: f.Filename, Title: orNull(f.Title)},
+				PageStart:   orNull(f.PageStart),
+				PageEnd:     orNull(f.PageEnd),
 				HeadingPath: f.HeadingPath,
 				Text:        f.Text,
 				BlockIDs:    f.BlockIDs,
 				Score:       f.Score,
 				RerankScore: f.RerankScore,
-				KeywordRank: positive(f.KeywordRank),
-				VectorRank:  positive(f.VectorRank),
+				KeywordRank: orNull(f.KeywordRank),
+				VectorRank:  orNull(f.VectorRank),
 			}
 		}
 		return writeJSON(w, http.StatusOK, searchResponse{Results: results})
 	}
 }
 
-// positive gives a number for an answer: null in place of 0, which means
-// "none" in the results of the package documents.
-func positive(n int) *int {
-	if n == 0 {
+// orNull gives a value for an answer: null in place of 0 or "", which
+// means "none" in the results of the package documents.
+func orNull[T comparable](value T) *T {
+	var none T
+	if value == none {
 		return nil
 	}
-	return &n
-}
-
-// positiveText gives a text for an answer: null in place of "".
-func positiveText(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
+	return &value
 }

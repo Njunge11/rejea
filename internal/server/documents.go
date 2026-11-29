@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -178,16 +177,13 @@ func listDocuments(docs *documents.Service) endpoint {
 			return err
 		}
 		request := documents.ListRequest{Status: query["status"]}
-		if text, given := query["limit"]; given {
-			request.Limit, err = strconv.Atoi(text)
-			if err != nil {
-				return &apiError{status: http.StatusBadRequest, detail: "The limit must be a whole number."}
-			}
+		if request.Limit, err = queryNumber(query, "limit", "The limit must be a whole number."); err != nil {
+			return err
 		}
 		if text, given := query["starting_after"]; given {
 			request.After, err = uuid.Parse(text)
 			if err != nil {
-				return &apiError{status: http.StatusBadRequest, detail: "The starting_after must be the id of a document."}
+				return badRequest("The starting_after must be the id of a document.")
 			}
 		}
 		page, err := docs.List(r.Context(), request)
@@ -237,17 +233,11 @@ func listPages(docs *documents.Service) endpoint {
 			return err
 		}
 		request := documents.PagesRequest{DocumentID: id}
-		if text, given := query["limit"]; given {
-			request.Limit, err = strconv.Atoi(text)
-			if err != nil {
-				return &apiError{status: http.StatusBadRequest, detail: "The limit must be a whole number."}
-			}
+		if request.Limit, err = queryNumber(query, "limit", "The limit must be a whole number."); err != nil {
+			return err
 		}
-		if text, given := query["starting_after"]; given {
-			request.After, err = strconv.Atoi(text)
-			if err != nil {
-				return &apiError{status: http.StatusBadRequest, detail: "The starting_after must be the number of a page."}
-			}
+		if request.After, err = queryNumber(query, "starting_after", "The starting_after must be the number of a page."); err != nil {
+			return err
 		}
 		list, err := docs.Pages(r.Context(), request)
 		if err != nil {

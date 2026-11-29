@@ -201,8 +201,8 @@ func ReadReport(path string) (Report, error) {
 	return report, nil
 }
 
-// mode gives the name of a run for a person.
-func mode(reranker bool) string {
+// Mode gives the name of a run for a person.
+func Mode(reranker bool) string {
 	if reranker {
 		return "with the reranker"
 	}
@@ -232,7 +232,7 @@ func (r Report) Text() string {
 	}
 	fmt.Fprintf(&b, "  %-12s  %-6s  %s\n", "recall at 10", "MRR", "median time")
 	for _, run := range r.Runs {
-		fmt.Fprintf(&b, "  %-22s", mode(run.Reranker))
+		fmt.Fprintf(&b, "  %-22s", Mode(run.Reranker))
 		recall := 0.0
 		for _, at := range run.At {
 			fmt.Fprintf(&b, "  %-10s", fmt.Sprintf("%d of %d", count(at.Success, run.Questions), run.Questions))
@@ -274,11 +274,11 @@ func Compare(saved, latest Report) string {
 	for _, now := range latest.Runs {
 		index := slices.IndexFunc(saved.Runs, func(run Run) bool { return run.Reranker == now.Reranker })
 		if index < 0 {
-			fmt.Fprintf(&b, "\n  %s: the saved report has no such run.\n", mode(now.Reranker))
+			fmt.Fprintf(&b, "\n  %s: the saved report has no such run.\n", Mode(now.Reranker))
 			continue
 		}
 		before := saved.Runs[index]
-		fmt.Fprintf(&b, "\n  %s  %-10s  %-10s  %s\n", fmt.Sprintf("%-28s", mode(now.Reranker)), "saved", "now", "change")
+		fmt.Fprintf(&b, "\n  %s  %-10s  %-10s  %s\n", fmt.Sprintf("%-28s", Mode(now.Reranker)), "saved", "now", "change")
 		line := func(name, was, is string, delta float64, unit string) {
 			change := "same"
 			if delta != 0 {

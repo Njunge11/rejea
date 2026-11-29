@@ -93,12 +93,9 @@ type PageList struct {
 // document has the ID, and an InvalidArgument when the request has a value
 // that the rules refuse.
 func (s *Service) Pages(ctx context.Context, request PagesRequest) (PageList, error) {
-	limit := request.Limit
-	if limit == 0 {
-		limit = s.cfg.PagesLimit
-	}
-	if limit < 0 || limit > s.cfg.MaxPagesLimit {
-		return PageList{}, &InvalidArgument{Detail: fmt.Sprintf("The limit must be a number from 1 to %d.", s.cfg.MaxPagesLimit)}
+	limit, err := limitOf(request.Limit, s.cfg.PagesLimit, s.cfg.MaxPagesLimit)
+	if err != nil {
+		return PageList{}, err
 	}
 	if request.After < 0 {
 		return PageList{}, &InvalidArgument{Detail: "The starting_after must be the number of a page."}

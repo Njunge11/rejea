@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -87,16 +88,10 @@ func readQuery(r *http.Request, names ...string) (map[string]string, error) {
 	values := map[string]string{}
 	for name, given := range r.URL.Query() {
 		if !slices.Contains(names, name) {
-			return nil, &apiError{
-				status: http.StatusBadRequest,
-				detail: fmt.Sprintf("The query has the unknown parameter %q.", name),
-			}
+			return nil, badRequest(fmt.Sprintf("The query has the unknown parameter %q.", name))
 		}
 		if len(given) != 1 {
-			return nil, &apiError{
-				status: http.StatusBadRequest,
-				detail: fmt.Sprintf("The query has the parameter %q more than one time.", name),
-			}
+			return nil, badRequest(fmt.Sprintf("The query has the parameter %q more than one time.", name))
 		}
 		values[name] = given[0]
 	}
@@ -120,4 +115,19 @@ func writeJSON(w http.ResponseWriter, status int, v any) error {
 	// A write that fails means that the client is gone.
 	_, _ = w.Write(body)
 	return nil
+}
+
+// queryNumber gives the whole number of a parameter of the query, and 0
+// for a parameter that the query does not have. The detail tells the
+// client what the parameter must be.
+func queryNumber(query map[string]string, name, detail string) (int, error) {
+	text, given := query[name]
+	if !given {
+		return 0, nil
+	}
+	number, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, badRequest(detail)
+	}
+	return number, nil
 }
